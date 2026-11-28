@@ -1,0 +1,129 @@
+// Prisma schema — JobKhabri.pk
+// PostgreSQL 15+. Run: npx prisma db push && npm run db:seed
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum JobCategory {
+  GOVERNMENT
+  PRIVATE
+  CONTRACT
+  INTERNSHIP
+}
+
+enum JobStatus {
+  DRAFT
+  PUBLISHED
+  EXPIRED
+  ARCHIVED
+}
+
+model Job {
+  id              String      @id @default(cuid())
+  slug            String      @unique
+  title           String
+  organization    String
+  organizationSlug String
+  department      String?
+  city            String
+  citySlug        String
+  province        String
+  provinceSlug    String
+  newspaper       String?
+  newspaperSlug   String?
+  profession      String?
+  professionSlug  String?
+  category        JobCategory @default(GOVERNMENT)
+  status          JobStatus   @default(PUBLISHED)
+
+  bpsScale        String?
+  vacancies       Int?
+  qualification   String?
+  ageMin          Int?
+  ageMax          Int?
+  experience      String?
+  salaryMin       Int?
+  salaryMax       Int?
+
+  descriptionHtml String      @db.Text
+  howToApplyHtml  String?     @db.Text
+  applyUrl        String?
+  sourceUrl       String?
+  sourceName      String?
+  sourceHash      String      @unique   // sha256 of source ad — dedupe key
+
+  seoTitle        String?
+  seoDescription  String?
+  tags            String[]    @default([])
+
+  publishedAt     DateTime    @default(now())
+  deadline        DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  positions       Position[]
+
+  @@index([status, publishedAt])
+  @@index([citySlug])
+  @@index([provinceSlug])
+  @@index([organizationSlug])
+  @@index([newspaperSlug])
+  @@index([professionSlug])
+  @@index([deadline])
+  @@index([category])
+}
+
+model Position {
+  id           String  @id @default(cuid())
+  jobId        String
+  job          Job     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  title        String
+  bps          String?
+  posts        Int?
+  quota        String?
+  qualification String?
+  sortOrder    Int     @default(0)
+
+  @@index([jobId])
+}
+
+model Source {
+  id         String    @id @default(cuid())
+  name       String    @unique
+  url        String
+  type       String    // newspaper | psc | testing | defence | private
+  enabled    Boolean   @default(true)
+  lastRunAt  DateTime?
+  lastStatus String?
+  createdAt  DateTime  @default(now())
+}
+
+model IngestLog {
+  id        String   @id @default(cuid())
+  source    String
+  found     Int      @default(0)
+  created   Int      @default(0)
+  skipped   Int      @default(0)
+  failed    Int      @default(0)
+  message   String?  @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model Subscriber {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  city         String?
+  province     String?
+  confirmed    Boolean   @default(false)
+  token        String    @unique
+  createdAt    DateTime  @default(now())
+  unsubscribedAt DateTime?
+}
