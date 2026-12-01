@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { fmtDate, daysLeft } from '@/lib/seo';
+import { fmtDate, daysLeft, displayTitle } from '@/lib/seo';
 
 type JobCardData = {
   slug: string;
@@ -32,11 +32,7 @@ export default function JobCard({ job }: { job: JobCardData }) {
       <div className="job-top">
         <div>
           <h3>
-            <Link href={`/jobs/${job.slug}`}>
-              {job.title}
-              {job.bpsScale ? ` (${job.bpsScale})` : ''}
-              {job.vacancies ? ` — ${job.vacancies} Posts` : ''}
-            </Link>
+            <Link href={`/jobs/${job.slug}`}>{displayTitle(job)}</Link>
           </h3>
           <div className="org">
             <b>{job.organization}</b> &middot; {job.city}, {job.province}

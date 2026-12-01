@@ -147,6 +147,18 @@ class JobRecord:
 # ─────────────────────────────────────────────────────────────
 
 SOURCES: dict[str, dict[str, Any]] = {
+    "punjab": {
+        "name": "Punjab Job Portal",
+        "type": "portal",
+        "url": "https://jobs.punjab.gov.pk/new_recruit/jobs",
+        "newspaper": None,
+        "default_province": "Punjab",
+        "default_city": "Lahore",
+        "category": "GOVERNMENT",
+        # Handled by punjab_parser.py — a real table parser, not the generic
+        # ad-block splitter. See collect_ads() below.
+        "parser": "punjab",
+    },
     "fpsc": {
         "name": "FPSC",
         "type": "psc",
@@ -254,13 +266,52 @@ def collect_ads(source_key: str, limit: int) -> list[RawAd]:
     """
     Fetch one source and return RawAd objects.
 
-    NOTE: every site has a different structure. The generic strategy below
-    grabs the page text and splits it into candidate advertisement blocks on
-    common headings ("Applications are invited", "Last date", "Post Name").
-    For a production deployment, add a per-source parser here — the shape of
-    the function stays the same.
+    Two strategies:
+
+    * "parser": "punjab"  → punjab_parser.py reads the real listing table and
+      each job's detail page, and returns fully-structured records. Those skip
+      the regex pre-pass entirely (see run()).
+
+    * everything else     → the generic strategy: grab the page text and split
+      it into candidate advertisement blocks on common headings. Every site has
+      a different structure, so for a production deployment add a per-source
+      parser here — the shape of the function stays the same.
     """
     cfg = SOURCES[source_key]
+
+    # ── Dedicated parser path ────────────────────────────────────────
+    if cfg.get("parser") == "punjab":
+        try:
+            import punjab_parser
+        except ImportError:
+            log.error("punjab_parser.py not found next to scraper.py")
+            return []
+
+        records = punjab_parser.collect(limit=limit, fetch_details=True)
+        ads: list[RawAd] = []
+        for rec in records:
+            raw = rec.pop("_raw_description", "") or ""
+            # Keep the extra parse hints on the record for the AI prompt.
+            rec["_degree_level"] = rec.pop("_degree_level", [])
+            rec["_degree_area"] = rec.pop("_degree_area", [])
+            rec["_ad_image"] = rec.pop("_ad_image", None)
+            rec.pop("_portal_slug", None)
+
+            ad = RawAd(
+                source_name=cfg["name"],
+                source_type=cfg["type"],
+                source_url=rec.get("sourceUrl") or cfg["url"],
+                raw_text=raw[:8000],
+                newspaper=None,
+            )
+            # Stash the structured record so run() can skip pre_extract().
+            ad.parsed = rec  # type: ignore[attr-defined]
+            ads.append(ad)
+
+        log.info("  → %d jobs from %s (dedicated parser)", len(ads), cfg["name"])
+        return ads
+
+    # ── Generic path ─────────────────────────────────────────────────
     log.info("Fetching %s (%s)", cfg["name"], cfg["url"])
 
     try:
@@ -278,7 +329,7 @@ def collect_ads(source_key: str, limit: int) -> list[RawAd]:
     )
     blocks = [b.strip() for b in blocks if len(b.strip()) > 200]
 
-    ads: list[RawAd] = []
+    ads = []
     for block in blocks[:limit]:
         ads.append(
             RawAd(
@@ -522,6 +573,29 @@ def publish(payload: dict[str, Any], dry_run: bool = False) -> bool:
 # ─────────────────────────────────────────────────────────────
 
 
+def _describe(rec: JobRecord) -> str:
+    """
+    Fallback source text for the AI when a parser produced structured fields
+    but no prose (e.g. a listing row with no detail page). Gives the model the
+    facts it needs without inventing anything.
+    """
+    bits = [
+        f"Job title: {rec.title}",
+        f"Organisation: {rec.organization}",
+        f"Department / project: {rec.department or 'not stated'}",
+        f"Location: {rec.city}, {rec.province}",
+        f"Scale: {rec.bpsScale or 'not stated'}",
+        f"Total positions: {rec.vacancies if rec.vacancies else 'not stated'}",
+        f"Qualification: {rec.qualification or 'not stated'}",
+        f"Experience: {rec.experience or 'not stated'}",
+        f"Age limit: {rec.ageMin}-{rec.ageMax}" if rec.ageMin and rec.ageMax else "Age limit: not stated",
+        f"Employment type: {rec.category}",
+        f"Last date to apply: {rec.deadline or 'not stated'}",
+        f"Official listing: {rec.sourceUrl or 'not stated'}",
+    ]
+    return "\n".join(bits)
+
+
 def build_payload(rec: JobRecord, ai: dict[str, Any]) -> dict[str, Any]:
     """Merge the regex pre-pass with the AI output; AI wins where it has data."""
     merged = asdict(rec)
@@ -565,8 +639,17 @@ def run(source_keys: Iterable[str], limit: int, dry_run: bool) -> int:
         for i, ad in enumerate(ads, 1):
             log.info("[%s %d/%d] %s", key, i, len(ads), ad.raw_text[:70].replace("\n", " "))
 
-            rec = pre_extract(ad)
-            ai = rewrite(rec, ad.raw_text)
+            # A dedicated parser already produced structured fields — do not
+            # run the regex pre-pass over them, it would only overwrite good
+            # data with guesses.
+            parsed = getattr(ad, "parsed", None)
+            if parsed:
+                rec = JobRecord(**{k: v for k, v in parsed.items() if k in JobRecord.__dataclass_fields__})
+                rec.sourceHash = parsed.get("sourceHash") or rec.sourceHash
+            else:
+                rec = pre_extract(ad)
+
+            ai = rewrite(rec, ad.raw_text or _describe(rec))
             if not ai:
                 stats["failed"] += 1
                 continue

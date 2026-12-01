@@ -5,7 +5,7 @@ import { prisma } from '@/lib/db';
 import AdSlot from '@/components/AdSlot';
 import JobCard from '@/components/JobCard';
 import { jobPostingSchema, breadcrumbSchema } from '@/lib/schema';
-import { SITE_URL, fmtDate, buildSeoTitle, buildMetaDescription } from '@/lib/seo';
+import { SITE_URL, fmtDate, buildSeoTitle, buildMetaDescription, displayTitle } from '@/lib/seo';
 
 export const revalidate = 600;
 
@@ -102,7 +102,7 @@ export default async function JobPage({ params }: Params) {
                 </span>
                 {job.bpsScale && <span className="badge contract">{job.bpsScale}</span>}
               </div>
-              <h1>{job.title}{job.bpsScale ? ` (${job.bpsScale})` : ''}{job.vacancies ? ` — ${job.vacancies} Posts` : ''}</h1>
+              <h1>{displayTitle(job)}</h1>
               <div className="orgline">
                 <b>{job.organization}</b>
                 {job.department ? ` · ${job.department}` : ''} · {job.city}, {job.province}

@@ -71,9 +71,98 @@ export async function POST(req: Request) {
   const d = parsed.data;
 
   // Dedupe on the source hash.
+  //
+  // A stable source (the Punjab portal uses its own job slug) keeps the same
+  // hash across runs, so a job that was edited on the source — new deadline,
+  // changed vacancies — arrives here again. Updating it in place is what makes
+  // the daily run "update" rather than "duplicate".
   const existing = await prisma.job.findUnique({ where: { sourceHash: d.sourceHash } });
+
+  const deadline = d.deadline ? new Date(d.deadline) : null;
+
   if (existing) {
-    return NextResponse.json({ ok: true, skipped: true, id: existing.id, slug: existing.slug });
+    const changed =
+      existing.deadline?.getTime() !== deadline?.getTime() ||
+      existing.vacancies !== (d.vacancies ?? null) ||
+      existing.qualification !== (d.qualification ?? null) ||
+      existing.title !== d.title;
+
+    if (!changed) {
+      return NextResponse.json({
+        ok: true,
+        skipped: true,
+        reason: 'unchanged',
+        id: existing.id,
+        slug: existing.slug,
+      });
+    }
+
+    const updated = await prisma.job.update({
+      where: { id: existing.id },
+      data: {
+        title: d.title,
+        organization: d.organization,
+        organizationSlug: slug(d.organization),
+        department: d.department ?? null,
+        city: d.city,
+        citySlug: slug(d.city),
+        province: d.province,
+        provinceSlug: slug(d.province),
+        newspaper: d.newspaper ?? null,
+        newspaperSlug: d.newspaper ? slug(d.newspaper) : null,
+        profession: d.profession ?? null,
+        professionSlug: d.profession ? slug(d.profession) : null,
+        category: d.category,
+        bpsScale: d.bpsScale ?? null,
+        vacancies: d.vacancies ?? null,
+        qualification: d.qualification ?? null,
+        ageMin: d.ageMin ?? null,
+        ageMax: d.ageMax ?? null,
+        experience: d.experience ?? null,
+        salaryMin: d.salaryMin ?? null,
+        salaryMax: d.salaryMax ?? null,
+        descriptionHtml: d.descriptionHtml,
+        howToApplyHtml: d.howToApplyHtml ?? null,
+        applyUrl: d.applyUrl ?? null,
+        sourceUrl: d.sourceUrl ?? null,
+        sourceName: d.sourceName ?? null,
+        seoTitle: buildSeoTitle({
+          title: d.title,
+          organization: d.organization,
+          vacancies: d.vacancies,
+        }),
+        seoDescription: buildMetaDescription({
+          title: d.title,
+          organization: d.organization,
+          city: d.city,
+          vacancies: d.vacancies,
+          bpsScale: d.bpsScale,
+          deadline,
+        }),
+        tags: d.tags,
+        deadline,
+        // A job whose deadline moved into the future is live again.
+        status: 'PUBLISHED',
+        positions: {
+          deleteMany: {},
+          create: d.positions.map((p, i) => ({
+            title: p.title,
+            bps: p.bps ?? null,
+            posts: p.posts ?? null,
+            quota: p.quota ?? null,
+            qualification: p.qualification ?? null,
+            sortOrder: i,
+          })),
+        },
+      },
+    });
+
+    return NextResponse.json({
+      ok: true,
+      updated: true,
+      id: updated.id,
+      slug: updated.slug,
+    });
   }
 
   // Build a unique slug: title-org-city, with a numeric suffix on collision.
@@ -83,8 +172,6 @@ export async function POST(req: Request) {
   while (await prisma.job.findUnique({ where: { slug: jobSlug } })) {
     jobSlug = `${base}-${++n}`;
   }
-
-  const deadline = d.deadline ? new Date(d.deadline) : null;
 
   const job = await prisma.job.create({
     data: {

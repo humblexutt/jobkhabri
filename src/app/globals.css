@@ -163,16 +163,50 @@ header.site{
 .layout{display:grid;grid-template-columns:1fr 320px;gap:28px;align-items:start}
 @media(max-width:980px){.layout{grid-template-columns:1fr}}
 
+/* ---------- Card accent palette ----------
+   Every card gets its own border colour, cycling through 8 accents.
+   --card-line  = resting border (dimmed)
+   --card-accent= hover border + glow (full strength)
+   ------------------------------------------------------------ */
+:root{
+  --c1:#22c55e; --c1d:rgba(34,197,94,.62);
+  --c2:#3b82f6; --c2d:rgba(59,130,246,.62);
+  --c3:#eab308; --c3d:rgba(234,179,8,.62);
+  --c4:#a855f7; --c4d:rgba(168,85,247,.62);
+  --c5:#ec4899; --c5d:rgba(236,72,153,.62);
+  --c6:#06b6d4; --c6d:rgba(6,182,212,.62);
+  --c7:#f97316; --c7d:rgba(249,115,22,.62);
+  --c8:#8b5cf6; --c8d:rgba(139,92,246,.62);
+}
+
 /* ---------- Job cards ---------- */
 .joblist{display:flex;flex-direction:column;gap:10px}
 .job{
-  display:block;background:var(--bg-2);border:1px solid var(--line);
-  border-radius:var(--radius);padding:16px 18px;transition:.16s;
+  --card-line:var(--c1d); --card-accent:var(--c1);
+  display:block;background:var(--bg-2);border:1px solid var(--card-line);
+  border-radius:var(--radius);padding:16px 18px;
+  transition:border-color .2s, box-shadow .25s, background .2s, transform .2s;
   position:relative;overflow:hidden;
 }
-.job::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:transparent;transition:.16s}
-.job:hover{border-color:var(--line-2);background:var(--bg-3);transform:translateX(2px)}
-.job:hover::before{background:var(--green)}
+.job::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:transparent;transition:.2s}
+.job:hover{
+  border-color:var(--card-accent);
+  background:var(--bg-3);
+  transform:translateX(2px);
+  box-shadow:0 0 0 1px var(--card-accent), 0 0 26px -6px var(--card-accent), 0 0 60px -20px var(--card-accent);
+}
+.job:hover::before{background:var(--card-accent)}
+.job:focus-within{border-color:var(--card-accent);box-shadow:0 0 0 1px var(--card-accent), 0 0 26px -6px var(--card-accent)}
+
+/* cycle the accent down the list */
+.joblist .job:nth-child(8n+1){--card-line:var(--c1d);--card-accent:var(--c1)}
+.joblist .job:nth-child(8n+2){--card-line:var(--c2d);--card-accent:var(--c2)}
+.joblist .job:nth-child(8n+3){--card-line:var(--c3d);--card-accent:var(--c3)}
+.joblist .job:nth-child(8n+4){--card-line:var(--c4d);--card-accent:var(--c4)}
+.joblist .job:nth-child(8n+5){--card-line:var(--c5d);--card-accent:var(--c5)}
+.joblist .job:nth-child(8n+6){--card-line:var(--c6d);--card-accent:var(--c6)}
+.joblist .job:nth-child(8n+7){--card-line:var(--c7d);--card-accent:var(--c7)}
+.joblist .job:nth-child(8n+8){--card-line:var(--c8d);--card-accent:var(--c8)}
 .job-top{display:flex;justify-content:space-between;gap:14px;align-items:flex-start}
 .job h3{font-size:15.5px;font-weight:650;letter-spacing:-.01em;line-height:1.35}
 .job h3 a:hover{color:var(--green)}
@@ -201,17 +235,51 @@ header.site{
 /* ---------- Category grids ---------- */
 .catgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .cat{
-  background:var(--bg-2);border:1px solid var(--line);border-radius:9px;
-  padding:12px 13px;transition:.15s;display:flex;justify-content:space-between;align-items:center;gap:8px;
+  --card-line:var(--c1d); --card-accent:var(--c1);
+  background:var(--bg-2);border:1px solid var(--card-line);border-radius:9px;
+  padding:12px 13px;display:flex;justify-content:space-between;align-items:center;gap:8px;
+  transition:border-color .2s, box-shadow .25s, background .2s, transform .2s;
 }
-.cat:hover{border-color:rgba(34,197,94,.4);background:var(--green-soft)}
+.cat:hover{
+  border-color:var(--card-accent);
+  background:var(--bg-3);
+  transform:translateY(-1px);
+  box-shadow:0 0 0 1px var(--card-accent), 0 0 22px -6px var(--card-accent), 0 0 50px -18px var(--card-accent);
+}
+.cat:focus-visible{border-color:var(--card-accent);box-shadow:0 0 0 1px var(--card-accent), 0 0 22px -6px var(--card-accent)}
 .cat span{font-size:13px;color:var(--txt)}
-.cat b{font-family:var(--mono);font-size:11px;color:var(--txt-3);font-weight:500}
-.cat:hover b{color:var(--green)}
+.cat b{font-family:var(--mono);font-size:11px;color:var(--txt-3);font-weight:500;transition:.2s}
+.cat:hover b{color:var(--card-accent)}
+
+/* cycle the accent across every category grid */
+.catgrid .cat:nth-child(8n+1){--card-line:var(--c1d);--card-accent:var(--c1)}
+.catgrid .cat:nth-child(8n+2){--card-line:var(--c2d);--card-accent:var(--c2)}
+.catgrid .cat:nth-child(8n+3){--card-line:var(--c3d);--card-accent:var(--c3)}
+.catgrid .cat:nth-child(8n+4){--card-line:var(--c4d);--card-accent:var(--c4)}
+.catgrid .cat:nth-child(8n+5){--card-line:var(--c5d);--card-accent:var(--c5)}
+.catgrid .cat:nth-child(8n+6){--card-line:var(--c6d);--card-accent:var(--c6)}
+.catgrid .cat:nth-child(8n+7){--card-line:var(--c7d);--card-accent:var(--c7)}
+.catgrid .cat:nth-child(8n+8){--card-line:var(--c8d);--card-accent:var(--c8)}
 
 /* ---------- Sidebar ---------- */
 .side{display:flex;flex-direction:column;gap:16px;position:sticky;top:82px}
-.panel{background:var(--bg-2);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+.panel{
+  --card-line:var(--c6d); --card-accent:var(--c6);
+  background:var(--bg-2);border:1px solid var(--card-line);border-radius:var(--radius);padding:16px;
+  transition:border-color .2s, box-shadow .25s;
+}
+.panel:hover{
+  border-color:var(--card-accent);
+  box-shadow:0 0 0 1px var(--card-accent), 0 0 24px -8px var(--card-accent);
+}
+.side .panel:nth-child(8n+1){--card-line:var(--c1d);--card-accent:var(--c1)}
+.side .panel:nth-child(8n+2){--card-line:var(--c2d);--card-accent:var(--c2)}
+.side .panel:nth-child(8n+3){--card-line:var(--c3d);--card-accent:var(--c3)}
+.side .panel:nth-child(8n+4){--card-line:var(--c4d);--card-accent:var(--c4)}
+.side .panel:nth-child(8n+5){--card-line:var(--c5d);--card-accent:var(--c5)}
+.side .panel:nth-child(8n+6){--card-line:var(--c6d);--card-accent:var(--c6)}
+.side .panel:nth-child(8n+7){--card-line:var(--c7d);--card-accent:var(--c7)}
+.side .panel:nth-child(8n+8){--card-line:var(--c8d);--card-accent:var(--c8)}
 .panel h4{font-family:var(--mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--txt-3);margin-bottom:12px;display:flex;justify-content:space-between}
 .panel h4 em{font-style:normal;color:var(--green)}
 .panel ul{list-style:none;display:flex;flex-direction:column;gap:1px}
@@ -242,7 +310,12 @@ header.site{
 .crumbs a:hover{color:var(--green)}
 .crumbs span{color:#333}
 
-.detail-head{background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:24px;margin:16px 0 22px}
+.detail-head{
+  --card-line:var(--c2d); --card-accent:var(--c2);
+  background:var(--bg-2);border:1px solid var(--card-line);border-radius:12px;padding:24px;margin:16px 0 22px;
+  transition:border-color .2s, box-shadow .25s;
+}
+.detail-head:hover{border-color:var(--card-accent);box-shadow:0 0 0 1px var(--card-accent), 0 0 30px -10px var(--card-accent)}
 .detail-head .badges{display:flex;gap:7px;margin-bottom:12px;flex-wrap:wrap}
 .detail-head h1{font-size:clamp(22px,3vw,32px);line-height:1.2;letter-spacing:-.03em;font-weight:800}
 .detail-head .orgline{margin-top:8px;color:var(--txt-2);font-size:14px}
@@ -292,7 +365,13 @@ table.positions .bps{font-family:var(--mono);color:var(--green)}
 .callout.green{border-color:rgba(34,197,94,.3);background:var(--green-soft);color:#b6f0c9}
 .callout.green b{color:var(--green)}
 
-.applybox{background:var(--bg-2);border:1px solid var(--line-2);border-radius:12px;padding:20px;margin:24px 0;display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap}
+.applybox{
+  --card-line:var(--c1d); --card-accent:var(--c1);
+  background:var(--bg-2);border:1px solid var(--card-line);border-radius:12px;padding:20px;margin:24px 0;
+  display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;
+  transition:border-color .2s, box-shadow .25s;
+}
+.applybox:hover{border-color:var(--card-accent);box-shadow:0 0 0 1px var(--card-accent), 0 0 30px -10px var(--card-accent)}
 .applybox .t b{display:block;font-size:15px;margin-bottom:3px}
 .applybox .t span{font-size:12.5px;color:var(--txt-2)}
 .btn{display:inline-flex;align-items:center;gap:8px;background:var(--green);color:#04140a;font-weight:700;font-size:14px;padding:12px 22px;border-radius:9px;transition:.15s;border:0}
