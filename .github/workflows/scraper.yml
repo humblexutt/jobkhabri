@@ -34,11 +34,10 @@ jobs:
           AI_PROVIDER: ${{ secrets.AI_PROVIDER }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
-          PUNJAB_PROXY: ${{ secrets.PUNJAB_PROXY }}
           SCRAPER_MAX_JOBS_PER_RUN: '15'
           SCRAPER_HEADLESS: 'true'
-          run: python scraper.py --source fpsc --source ppsc --source nts
-        
+        run: python scraper.py --source fpsc --source ppsc --source nts
+
       - name: Jang akhbaar chalayein
         working-directory: scraper
         env:
