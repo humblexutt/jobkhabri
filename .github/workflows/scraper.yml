@@ -26,32 +26,23 @@ jobs:
           pip install -r scraper/requirements.txt
           python -m playwright install --with-deps chromium
 
-      - name: Scraper chalayein
+      - name: Gemini key aur model check karein
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+        run: |
+          echo "Model: $GEMINI_MODEL"
+          code=$(curl -s -o gemini_check.json -w "%{http_code}" -H "x-goog-api-key: $GEMINI_API_KEY" "https://generativelanguage.googleapis.com/v1beta/models/$GEMINI_MODEL")
+          echo "HTTP $code"
+          if [ "$code" != "200" ]; then
+            head -c 400 gemini_check.json
+            echo "Gemini check FAIL"
+            exit 1
+          fi
+          echo "Gemini check OK"
+
+      - name: FPSC, PPSC, NTS chalayein
         working-directory: scraper
         env:
           SITE_URL: ${{ secrets.SITE_URL }}
           INGEST_API_KEY: ${{ secrets.INGEST_API_KEY }}
-          AI_PROVIDER: ${{ secrets.AI_PROVIDER }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
-          SCRAPER_MAX_JOBS_PER_RUN: '15'
-          SCRAPER_HEADLESS: 'true'
-        run: python scraper.py --source fpsc --source ppsc --source nts
-
-      - name: Jang akhbaar chalayein
-        working-directory: scraper
-        env:
-          SITE_URL: ${{ secrets.SITE_URL }}
-          INGEST_API_KEY: ${{ secrets.INGEST_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
-        run: python jang.py --dry-run
-
-      - name: Log save karein
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: scraper-log-${{ github.run_number }}
-          path: scraper/logs/
-          retention-days: 14
-          if-no-files-found: ignore
