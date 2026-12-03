@@ -16,8 +16,8 @@ EPAPER = "https://e.jang.com.pk"
 EDITION = "lahore"
 
 PROMPT = """This is one page of the Urdu newspaper Jang (Lahore edition).
-Find EVERY advertisement about: jobs, internships, training courses, scholarships, admissions or tests.
-Ignore columns, news, matrimonial, property and car ads.
+Find EVERY advertisement about: job vacancies, internships, training courses, scholarships, admissions or tests.
+IGNORE completely: tenders, bids, procurement, supply, purchase, auction and sale notices, news, columns, matrimonial, property and car ads.
 Return ONLY a JSON array (no prose, no markdown). Each item must have:
 {"type": "job|internship|training|scholarship|admission|test",
  "title": "short English title",
@@ -47,18 +47,32 @@ def page_url(day, page):
 def read_page(day, page):
     img = requests.get(image_url(day, page), headers={"User-Agent": USER_AGENT}, timeout=60)
     img.raise_for_status()
+    data = img.content
+    is_jpeg = data[:2] == b"\xff\xd8"
+    is_png = data[:8] == b"\x89PNG\r\n\x1a\n"
+    if not (is_jpeg or is_png):
+        raise ValueError(
+            f"page image nahi hai (type={img.headers.get('Content-Type')}, "
+            f"size={len(data)}, shuru={data[:20]!r})"
+        )
+    mime = "image/png" if is_png else "image/jpeg"
+
     body = {
         "contents": [{"role": "user", "parts": [
             {"text": PROMPT},
-            {"inline_data": {"mime_type": "image/jpeg",
-                             "data": base64.b64encode(img.content).decode()}},
+            {"inline_data": {"mime_type": mime,
+                             "data": base64.b64encode(data).decode()}},
         ]}],
         "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"},
     }
-    r = requests.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
-        params={"key": GEMINI_API_KEY}, json=body, timeout=180,
-    )
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+    for attempt in range(3):
+        r = requests.post(url, params={"key": GEMINI_API_KEY}, json=body, timeout=180)
+        if r.status_code == 503 and attempt < 2:
+            log.info("Gemini busy (503), 20 second baad dobara koshish")
+            time.sleep(20)
+            continue
+        break
     if r.status_code != 200:
         log.warning("Gemini jawab: %s", r.text[:400])
     r.raise_for_status()
@@ -126,8 +140,13 @@ def main():
         try:
             items = read_page(day, n)
         except requests.HTTPError as e:
-            if e.response is not None and e.response.status_code == 404:
+            code = e.response.status_code if e.response is not None else None
+            if code == 404:
                 log.info("Jang page %d nahi mila, edition yahin khatam", n)
+                break
+            if code == 429:
+                log.warning("Gemini quota khatam ho gaya, baqi pages skip")
+                page_errors += 1
                 break
             log.warning("Jang page %d: %s", n, e)
             page_errors += 1
@@ -142,7 +161,7 @@ def main():
             if it.get("title"):
                 if publish(to_payload(it, day, n), dry_run=args.dry_run):
                     created += 1
-        time.sleep(4)  # Gemini free limit ke liye
+        time.sleep(8)  # Gemini free limit ke liye
 
     log.info("Jang done: published=%d page_errors=%d", created, page_errors)
     return 0 if page_errors == 0 else 1
