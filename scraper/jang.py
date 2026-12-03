@@ -59,6 +59,8 @@ def read_page(day, page):
         f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
         params={"key": GEMINI_API_KEY}, json=body, timeout=180,
     )
+    if r.status_code != 200:
+        log.warning("Gemini jawab: %s", r.text[:400])
     r.raise_for_status()
     text = r.json()["candidates"][0]["content"]["parts"][0]["text"]
     return json.loads(text)
@@ -72,7 +74,10 @@ def to_payload(it, day, page):
     apply_info = it.get("applyInfo") or ""
     deadline = it.get("deadline")
     if deadline and len(deadline) == 10:
-        deadline = f"{deadline}T23:59:59Z"
+        if deadline < datetime.now().strftime("%Y-%m-%d"):
+            deadline = None  # purani date: khali chhor dein
+        else:
+            deadline = f"{deadline}T23:59:59Z"
     return {
         "title": title,
         "organization": org,
