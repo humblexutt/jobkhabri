@@ -4,9 +4,11 @@ import argparse
 import base64
 import hashlib
 import json
+import re
 import sys
 import time
 from datetime import datetime
+from urllib.parse import urljoin
 
 import requests
 
@@ -35,25 +37,47 @@ def pages_for(day):
     return 22 if day.weekday() == 6 else 10
 
 
-def image_url(day, page):
-    d = f"{day.day}-{day.month}-{day.year}"  # e.g. 12-2-2026 (no leading zeros)
-    return f"{EPAPER}/static_pages/{d}/{EDITION}/mainpage/page{page}.jpg"
-
-
 def page_url(day, page):
     return f"{EPAPER}/{EDITION}/{day:%d-%m-%Y}/page{page}"
 
 
+def image_url_guess(day, page):
+    d = f"{day.day}-{day.month}-{day.year}"  # e.g. 12-2-2026 (no leading zeros)
+    return f"{EPAPER}/static_pages/{d}/{EDITION}/mainpage/page{page}.jpg"
+
+
+def find_image_url(day, page):
+    """Page ki HTML se asal akhbaar ki image ka link nikalta hai."""
+    base = page_url(day, page)
+    r = requests.get(base, headers={"User-Agent": USER_AGENT}, timeout=60)
+    r.raise_for_status()
+    found = []
+    for src in re.findall(r'<img[^>]+src=["\']([^"\']+)["\']', r.text, re.I):
+        full = urljoin(base, src)
+        path = full.split("?")[0].lower()
+        if path.endswith((".jpg", ".jpeg", ".png")) and "logo" not in path:
+            found.append(full)
+    # akhbaar ki page image ko pehle rakhein
+    for u in found:
+        if "mainpage" in u.lower() or "static_pages" in u.lower():
+            return u
+    if found:
+        return found[0]
+    return image_url_guess(day, page)
+
+
 def read_page(day, page):
-    img = requests.get(image_url(day, page), headers={"User-Agent": USER_AGENT}, timeout=60)
+    img_url = find_image_url(day, page)
+    log.info("Jang page %d image: %s", page, img_url)
+    img = requests.get(img_url, headers={"User-Agent": USER_AGENT}, timeout=60)
     img.raise_for_status()
     data = img.content
     is_jpeg = data[:2] == b"\xff\xd8"
     is_png = data[:8] == b"\x89PNG\r\n\x1a\n"
     if not (is_jpeg or is_png):
         raise ValueError(
-            f"page image nahi hai (type={img.headers.get('Content-Type')}, "
-            f"size={len(data)}, shuru={data[:20]!r})"
+            f"image nahi mili (type={img.headers.get('Content-Type')}, "
+            f"size={len(data)}, url={img_url})"
         )
     mime = "image/png" if is_png else "image/jpeg"
 
