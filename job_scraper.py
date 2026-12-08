@@ -1,139 +1,83 @@
-import os
 import json
-import requests
-from typing import List, Optional
-from pydantic import BaseModel, Field
-from google import genai
-from google.genai import types
+import time
+import pandas as pd
+from datetime import datetime, timedelta
+from jobspy import scrape_jobs
 
-# ==========================================
-# 1. API KEYS SETUP
-# ==========================================
-SERPER_API_KEY = os.getenv("SERPER_API_KEY", "APNI_SERPER_API_KEY_YAHAN_DALEIN")
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "APNI_GEMINI_API_KEY_YAHAN_DALEIN")
+locations = ["Kasur", "Lahore", "Karachi", "Islamabad", "Rawalpindi", "Faisalabad", "Multan", "Peshawar", "Pakistan"]
+all_jobs = []
 
-client = genai.Client(api_key=GEMINI_API_KEY)
-
-# ==========================================
-# 2. JSON OUTPUT STRUCTURE (Pydantic Schema)
-# ==========================================
-class JobItem(BaseModel):
-    title: str = Field(description="Job ka mukammal title (e.g., Assistant Director, Lecturer)")
-    organization: str = Field(description="Department, company, ya ministry ka naam")
-    location: str = Field(description="Shehar ya province ka naam (e.g., Lahore, Punjab, Islamabad)")
-    category: str = Field(description="Government, Private, ya Newspaper")
-    qualification: Optional[str] = Field(description="Required education (e.g., Bachelors, Masters, Matric)")
-    last_date: Optional[str] = Field(description="Apply karne ki aakhri tareekh (YYYY-MM-DD ya text)")
-    source_url: str = Field(description="Original job post ka link")
-
-class JobList(BaseModel):
-    jobs: List[JobItem]
-
-# ==========================================
-# 3. GOOGLE SE JOBS SEARCH KARNA (Serper API)
-# ==========================================
-def search_latest_jobs(query: str, num_results: int = 5) -> list:
-    url = "https://google.serper.dev/search"
-    payload = json.dumps({
-        "q": query,
-        "gl": "pk",       # Pakistan ke results ke liye
-        "hl": "en",
-        "tbs": "qdr:d",   # Sirf pichle 24 ghanton ki jobs ('qdr:w' for past week)
-        "num": num_results
-    })
-    headers = {
-        "X-API-KEY": SERPER_API_KEY,
-        "Content-Type": "application/json"
-    }
-    response = requests.post(url, headers=headers, data=payload)
-    response.raise_for_status()
-    return response.json().get("organic", [])
-
-# ==========================================
-# 4. WEBPAGE KA TEXT NIKAALNA (Jina Reader - Free)
-# ==========================================
-def fetch_clean_page_text(target_url: str) -> str:
+for loc in locations:
+    print(f"Searching jobs in {loc}...")
+    # 1. LinkedIn (Guest Mode)
     try:
-        # Jina Reader kisi bhi URL ka clean text/markdown de deta hai
-        jina_url = f"https://r.jina.ai/{target_url}"
-        resp = requests.get(jina_url, timeout=15)
-        if resp.status_code == 200:
-            # Token bachane ke liye pehle 6000 characters lein
-            return resp.text[:6000]
+        li_jobs = scrape_jobs(
+            site_name=["linkedin"],
+            search_term="",
+            location=loc,
+            results_wanted=30,
+            hours_old=24,
+            linkedin_fetch_description=False
+        )
+        if not li_jobs.empty:
+            all_jobs.append(li_jobs)
     except Exception as e:
-        print(f"Page fetch error ({target_url}): {e}")
-    return ""
+        print(f"LinkedIn skip ({loc}): {e}")
 
-# ==========================================
-# 5. GEMINI SE STRUCTURED JSON BANWANA
-# ==========================================
-def extract_jobs_with_gemini(raw_text: str, source_url: str) -> List[dict]:
-    prompt = f"""
-    Neeche diye gaye webpage text se Pakistan ki latest jobs ki maloomat nikaalein.
-    Agar is text mein multiple vacancies hain toh sab ko alag alag list karein.
-    Agar koi valid job nahi hai toh khali list return karein.
-    
-    Source URL: {source_url}
-    
-    Webpage Content:
-    {raw_text}
-    """
-    
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            response_mime_type="application/json",
-            response_schema=JobList,
-            temperature=0.1,
-        ),
-    )
-    
-    parsed_data = json.loads(response.text)
-    return parsed_data.get("jobs", [])
+    time.sleep(2)
 
-# ==========================================
-# 6. MAIN PIPELINE CHALAYEIN
-# ==========================================
-def run_job_pipeline():
-    search_queries = [
-        "latest government jobs in Pakistan today",
-        "PPSC FPSC NTS latest jobs advertisement",
-        "Jang Dawn newspaper jobs today Pakistan"
-    ]
-    
-    all_extracted_jobs = []
-    visited_urls = set()
+    # 2. Indeed & Google Jobs (Guest Mode)
+    try:
+        ig_jobs = scrape_jobs(
+            site_name=["indeed", "google"],
+            search_term="hiring",
+            google_search_term=f"jobs in {loc} posted today",
+            location=loc,
+            country_indeed="Pakistan",
+            results_wanted=30,
+            hours_old=24
+        )
+        if not ig_jobs.empty:
+            all_jobs.append(ig_jobs)
+    except Exception as e:
+        print(f"Indeed/Google skip ({loc}): {e}")
 
-    for query in search_queries:
-        print(f"\n🔍 Searching: {query}")
-        results = search_latest_jobs(query, num_results=4)
-        
-        for item in results:
-            link = item.get("link")
-            if not link or link in visited_urls:
-                continue
-            visited_urls.add(link)
+    time.sleep(2)
+
+formatted_jobs = []
+default_last_date = (datetime.now() + timedelta(days=15)).strftime("%Y-%m-%d")
+
+if all_jobs:
+    final_df = pd.concat(all_jobs, ignore_index=True).drop_duplicates(subset=["job_url"])
+    
+    for _, row in final_df.iterrows():
+        title = str(row.get("title", "")).strip()
+        company = str(row.get("company", "Private Organization")).strip()
+        if company == "nan" or not company:
+            company = "Private Organization"
             
-            print(f"📄 Reading: {link}")
-            page_text = fetch_clean_page_text(link)
+        loc_val = str(row.get("location", "Pakistan")).strip()
+        if loc_val == "nan" or not loc_val:
+            loc_val = "Pakistan"
             
-            # Agar page block ho toh Google ka snippet hi use kar lein
-            if not page_text:
-                page_text = f"Title: {item.get('title')}\nSnippet: {item.get('snippet')}"
-            
-            try:
-                jobs = extract_jobs_with_gemini(page_text, link)
-                all_extracted_jobs.extend(jobs)
-                print(f"✅ {len(jobs)} jobs extracted!")
-            except Exception as e:
-                print(f"❌ Gemini error: {e}")
+        url = str(row.get("job_url", "")).strip()
+        logo = str(row.get("company_logo", "")).strip()
+        if logo == "nan":
+            logo = ""
 
-    # Final JSON file mein save karein
-    with open("jobs.json", "w", encoding="utf-8") as f:
-        json.dump(all_extracted_jobs, f, indent=2, ensure_ascii=False)
-    
-    print(f"\n🎉 Total {len(all_extracted_jobs)} jobs 'jobs.json' mein save ho gayi hain!")
+        if title and url.startswith("http"):
+            formatted_jobs.append({
+                "title": title,
+                "organization": company,
+                "location": loc_val,
+                "category": "Private",
+                "qualification": "See Details",
+                "last_date": default_last_date,
+                "source_url": url,
+                "logo": logo
+            })
 
-if __name__ == "__main__":
-    run_job_pipeline()
+with open("jobs.json", "w", encoding="utf-8") as f:
+    json.dump(formatted_jobs, f, ensure_ascii=False, indent=2)
+
+print(f"Total {len(formatted_jobs)} jobs saved to jobs.json!")
