@@ -1,10 +1,8 @@
 name: Daily Job Scraper & Auto-Update
 
 on:
-  # Rozana subah 7:00 AM PKT (2:00 AM UTC) par chalega
   schedule:
     - cron: '0 2 * * *'
-  # Manual test karne ke liye GitHub UI mein "Run workflow" button dega
   workflow_dispatch:
 
 permissions:
