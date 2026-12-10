@@ -1,12 +1,13 @@
+import fs from 'fs';
+import path from 'path';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { prisma } from '@/lib/db';
 import JobCard from '@/components/JobCard';
 import AdSlot from '@/components/AdSlot';
 import { websiteSchema } from '@/lib/schema';
-import { SITE_URL } from '@/lib/seo';
 
-export const revalidate = 300; // ISR: refresh the homepage every 5 minutes
+export const revalidate = 300;
 
 export const metadata: Metadata = {
   title: 'Latest Government & Private Jobs in Pakistan 2026',
@@ -25,8 +26,39 @@ function slugify(s: string) {
   return s.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
+function loadScrapedJobs() {
+  try {
+    const filePath = path.join(process.cwd(), 'jobs.json');
+    if (!fs.existsSync(filePath)) return [];
+    const raw = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    if (!Array.isArray(raw)) return [];
+    return raw.map((item: any, idx: number) => {
+      const locParts = String(item.location || 'Pakistan').split(',');
+      const city = locParts[0]?.trim() || 'Pakistan';
+      return {
+        slug: `scraped-${idx}-${slugify(item.title || 'job')}`,
+        title: item.title || 'Job Opening',
+        organization: item.organization || 'Private Organization',
+        city,
+        province: 'Pakistan',
+        category: String(item.category || 'PRIVATE').toUpperCase(),
+        bpsScale: null,
+        vacancies: null,
+        qualification: item.qualification || 'See Details',
+        newspaper: 'Online Portal',
+        deadline: item.last_date ? new Date(item.last_date) : null,
+        tags: [city, item.category || 'Private'],
+        sourceUrl: item.source_url || null,
+        logo: item.logo || null,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
 export default async function HomePage() {
-  const [jobs, total, todayCount] = await Promise.all([
+  const [dbJobs, dbTotal, dbTodayCount] = await Promise.all([
     prisma.job.findMany({
       where: { status: 'PUBLISHED' },
       orderBy: { publishedAt: 'desc' },
@@ -45,6 +77,11 @@ export default async function HomePage() {
       },
     }),
   ]);
+
+  const scrapedJobs = loadScrapedJobs();
+  const combinedJobs = [...scrapedJobs.slice(0, 30), ...dbJobs];
+  const total = dbTotal + scrapedJobs.length;
+  const todayCount = dbTodayCount + scrapedJobs.length;
 
   return (
     <>
@@ -108,7 +145,7 @@ export default async function HomePage() {
                 <div className="meta">Sorted by date posted &middot; <Link className="more" href="/search">View all &rarr;</Link></div>
               </div>
               <div className="joblist">
-                {jobs.map((j) => <JobCard key={j.slug} job={j} />)}
+                {combinedJobs.map((j) => <JobCard key={j.slug} job={j} />)}
               </div>
               <AdSlot slot={process.env.NEXT_PUBLIC_ADSENSE_SLOT_INLINE || ''} className="ad-inline" label="In-article ad · responsive" />
             </section>
@@ -164,7 +201,7 @@ export default async function HomePage() {
             <div className="panel">
               <h4>Closing Soon <em>7 days</em></h4>
               <ul>
-                {jobs.filter((j) => j.deadline).slice(0, 5).map((j) => (
+                {dbJobs.filter((j) => j.deadline).slice(0, 5).map((j) => (
                   <li key={j.slug}>
                     <Link href={`/jobs/${j.slug}`}>
                       {j.title.slice(0, 26)} <b>{j.deadline ? new Date(j.deadline).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '—'}</b>
@@ -177,18 +214,13 @@ export default async function HomePage() {
               <h4>Daily Job Alerts</h4>
               <p>One email each morning with every new government job in Pakistan.</p>
               <form action="/api/subscribe" method="post">
-                <input type="email" name="email" placeholder="you@example.com" aria-label="Email address" required />
-                <button type="submit">Subscribe Free</button>
+                <input type="email" name="email" placeholder="you@example.com" required />
+                <button type="submit">Subscribe</button>
               </form>
-              <small>No spam. Unsubscribe anytime.</small>
             </div>
           </aside>
         </div>
       </main>
-
-      <div className="wrap">
-        <AdSlot slot={process.env.NEXT_PUBLIC_ADSENSE_SLOT_FOOTER || ''} className="ad-footer" label="Footer banner · 728×90" />
-      </div>
     </>
   );
 }
